@@ -1,0 +1,268 @@
+# Skill installer: Tasks
+
+Plan: plan.md
+
+## Phase 1: Non-interactive install
+- [x] T1.1 Verify agent paths against vendor docs
+  - What: For each of the 5 agents, find the official doc for its user-level and project-level skills folders. Record each URL next to the agent in a comment in the agent table. If a path differs from spec FR-4, stop and run `/us2spec amend specs/skill-installer` before going on.
+  - Where: `specs/skill-installer/spec.md` (only through amend, if needed)
+  - Done when: All 10 paths have a vendor URL, or an amend is approved.
+  - Covers: FR-4 / D-4 (spec)
+  - Result: Amend C-2 approved (Gemini CLI replaced by Antigravity CLI; Cursor's user path accepted as unverified).
+  - Depends on: (none)
+- [x] T1.2 Create test harness and fixtures
+  - What:
+    - `tests/install_test.sh` with these helpers:
+      - `setup` builds a temporary repo with `scripts/` and `skills/` copied from the fixtures, a temporary `HOME` and a temporary project.
+      - `run_installer` captures stdout, stderr and the exit code.
+      - `assert_exit`, `assert_link`, `assert_dir`, `assert_absent` and `assert_output_contains`.
+    - Each case is a function named `test_ac_<id>`. The runner reports pass and fail counts and exits non-zero on any failure.
+    - Fixtures:
+      - `valid-skill` with a plain description.
+      - `valid-block` with a `>` block-scalar description and an `argument-hint` field.
+      - `bad-name`, whose `name` differs from the folder.
+      - `long-desc`, with a description of 1025 characters.
+      - `no-skill-md`, a folder with no `SKILL.md`.
+  - Where: `tests/install_test.sh` (new), `tests/fixtures/skills/*` (new)
+  - Done when: `bash tests/install_test.sh` runs, with 0 tests, and exits 0.
+  - Covers: plan, test strategy
+  - Depends on: (none)
+- [x] T1.3 Add CI workflow
+  - What: A GitHub Actions workflow, run on push and pull request, that runs `shellcheck scripts/install.sh tests/install_test.sh` and `bash tests/install_test.sh` on `ubuntu-latest` and `macos-latest`.
+  - Where: `.github/workflows/test.yml` (new)
+  - Done when: The workflow is green on a pushed branch, on both OSes.
+  - Covers: plan D-2
+  - Depends on: T1.2
+- [x] T1.4 Write tests for CLI skeleton
+  - What: Cases for AC-1.1 (`--help` exits 0 and lists both subcommands and every flag), AC-1.2 (no subcommand means `install`) and AC-1.3 (an unknown subcommand or flag goes to stderr, exit 2).
+  - Where: `tests/install_test.sh` (changed)
+  - Done when: The 3 cases exist and fail.
+  - Covers: AC-1.1, AC-1.2, AC-1.3
+  - Depends on: T1.2
+- [x] T1.5 Implement script skeleton and flag parsing
+  - What:
+    - `scripts/install.sh` (executable, `#!/usr/bin/env bash`, `set -u`, compatible with Bash 3.2).
+    - It dispatches `install` and `uninstall`; `uninstall` exits 2 with "not implemented" until T3.3.
+    - `parse_args` handles every FR-11 flag, splitting comma lists. `--dry-run` exits 2 with "not implemented" until T2.8.
+    - `usage` covers stdout for `--help` and stderr for errors.
+  - Where: `scripts/install.sh` (new)
+  - Done when: The T1.4 cases pass, and shellcheck is clean.
+  - Covers: FR-1, FR-11 / AC-1.1, AC-1.2, AC-1.3
+  - Depends on: T1.4
+- [x] T1.6 Write tests for discovery and skill selection
+  - What: Cases for:
+    - AC-2.1: `no-skill-md` is not offered.
+    - AC-2.2: the script runs from another directory.
+    - AC-3.2: `--skill valid-skill` asks no question.
+    - AC-3.3: an unknown skill exits 2.
+    - `--skill all` selects every discovered skill.
+  - Where: `tests/install_test.sh` (changed)
+  - Done when: The cases exist and fail.
+  - Covers: AC-2.1, AC-2.2, AC-3.2, AC-3.3
+  - Depends on: T1.5
+- [x] T1.7 Implement skill discovery and `--skill`
+  - What: Find the repo root from the script's own path (`cd -P "$(dirname "$0")/.." && pwd -P`). List the direct subfolders of `skills/` that contain a `SKILL.md`. Resolve `--skill` (a comma list or `all`) against that list.
+  - Where: `scripts/install.sh` (changed)
+  - Done when: The T1.6 cases pass.
+  - Covers: FR-2, FR-3 / AC-2.1, AC-2.2, AC-3.2, AC-3.3
+  - Depends on: T1.6
+- [x] T1.8 Write tests for validation
+  - What: Cases for:
+    - AC-8.1: `bad-name` is invalid, with a reason, and nothing is written.
+    - AC-8.2: `valid-block` warns about `argument-hint` and is installed.
+    - AC-8.3: `long-desc` is invalid.
+    - The `valid-block` description is parsed from its `>` scalar.
+  - Where: `tests/install_test.sh` (changed)
+  - Done when: The cases exist and fail.
+  - Covers: AC-8.1, AC-8.2, AC-8.3
+  - Depends on: T1.7
+- [x] T1.9 Implement frontmatter parser and validation
+  - What:
+    - An awk parser for the frontmatter between the first two `---` lines. It handles top-level `key: value`, single- and double-quoted values, and the block scalars `>` and `|`; any other form is invalid.
+    - `validate_skill` applies the FR-8 rules for `name`, `description` and `compatibility`, and warns about each field not in the spec.
+  - Where: `scripts/install.sh` (changed)
+  - Done when: The T1.8 cases pass, and `skills/us2spec` validates, with only the `argument-hint` warning.
+  - Covers: FR-8 / AC-8.1, AC-8.2, AC-8.3
+  - Depends on: T1.8
+- [x] T1.10 Write tests for agents, scope and placement
+  - What: Cases for:
+    - AC-4.1: Cursor and Antigravity at user level (C-2).
+    - AC-4.2: Copilot at project level, in `.github/skills`.
+    - AC-4.3: an unknown agent exits 2.
+    - AC-6.1: a bad `--project` exits 2.
+    - AC-7.1: user level defaults to an absolute symlink.
+    - AC-7.2: project level defaults to a copy.
+    - AC-7.3: `--link` at project level makes a symlink.
+    - One case per remaining agent (claude, codex), checking its path for both scopes.
+    - AC-17.1: Codex and Antigravity at project level write `.agents/skills/<name>` once, with one summary line naming both agents.
+  - Where: `tests/install_test.sh` (changed)
+  - Done when: The cases exist and fail.
+  - Covers: AC-4.1, AC-4.2, AC-4.3, AC-6.1, AC-7.1, AC-7.2, AC-7.3, AC-17.1, C-2
+  - Depends on: T1.9
+- [x] T1.11 Implement agent table, scope resolution and placement
+  - What:
+    - `agent_dir <agent> <scope> <project>` and `agent_home <agent>` are one `case` table of the FR-4 paths, keyed by the plan's D-7 IDs. Each entry has a comment with its vendor doc URL (spec D-20).
+    - Targets are grouped by resolved path, so a shared folder is written once and keeps the list of its agents (FR-17).
+    - `--scope` and `--project` are validated, and the project path is resolved to an absolute path.
+    - `place_skill` creates a symlink with `ln -s <abs repo>/skills/<name>`, or copies with `cp -R`. The default method depends on the scope, and `--copy` or `--link` overrides it.
+  - Where: `scripts/install.sh` (changed)
+  - Done when: The T1.10 cases pass.
+  - Covers: FR-4, FR-5, FR-6, FR-7, FR-17 / AC-4.1, AC-4.2, AC-4.3, AC-6.1 (flag), AC-7.1, AC-7.2, AC-7.3, AC-17.1, C-2
+  - Depends on: T1.10
+- [x] T1.12 Write tests for conflicts, missing folders and no-TTY
+  - What: Cases for:
+    - AC-9.2: an existing target with `--yes` is overwritten.
+    - AC-12.2: an existing target without a TTY and without `--yes` is skipped with "needs --yes", and the run exits 1.
+    - At user level, a missing agent home folder is created with `--yes`, and skipped without it.
+    - AC-10.2: at project level, a missing `.cursor/` is created with no question and without `--yes` (C-2).
+    - AC-12.1: without a TTY and with `--agent` missing, the run exits 2.
+    - AC-11.1: with all flags given, the run reads nothing from stdin (stdin is closed).
+    - Overwriting leaves sibling folders untouched.
+  - Where: `tests/install_test.sh` (changed)
+  - Done when: The cases exist and fail.
+  - Covers: AC-9.2, AC-10.2, AC-11.1, AC-12.1, AC-12.2, C-2
+  - Depends on: T1.11
+- [x] T1.13 Implement conflict, missing-folder and required-value handling
+  - What:
+    - A `confirm` helper returns yes with `--yes`. Without a TTY it returns "skip: needs --yes"; the prompt itself comes in Phase 2.
+    - `safe_remove` refuses an empty path, `/`, or any path that is not `<target>/<skill-name>`.
+    - At user level, the agent home folder (`agent_home`) is checked before `mkdir -p`. At project level there is no check (C-2).
+    - A missing required value exits 2 and names the missing flag. Until Phase 2 this applies with or without a TTY.
+  - Where: `scripts/install.sh` (changed)
+  - Done when: The T1.12 cases pass.
+  - Covers: FR-9, FR-10, FR-12 / AC-9.2, AC-10.2, AC-11.1, AC-12.1, AC-12.2, C-2
+  - Depends on: T1.12
+- [x] T1.14 Write tests for summary and exit codes
+  - What: Cases for:
+    - AC-15.1: 1 skill to 2 agents gives 2 summary lines.
+    - AC-15.2: an invalid skill exits 1, and an all-OK run exits 0.
+    - An empty selection prints "nothing to do" and exits 0.
+    - A `skills/` folder with no valid skills prints "no installable skills" and exits 1.
+    - A target that is not writable is reported as failed, the run continues, and it exits 1.
+  - Where: `tests/install_test.sh` (changed)
+  - Done when: The cases exist and fail.
+  - Covers: AC-15.1, AC-15.2
+  - Depends on: T1.13
+- [x] T1.15 Implement summary and exit codes
+  - What: Collect one result per skill × target (with its agent list, FR-17), using the statuses from FR-15. Print the summary at the end, and compute the exit code from D-15 and D-18. Keep going after a failure on one target.
+  - Where: `scripts/install.sh` (changed)
+  - Done when: The T1.14 cases pass, the whole suite passes in CI on both OSes, and shellcheck is clean.
+  - Covers: FR-15 / AC-15.1, AC-15.2
+  - Depends on: T1.14
+
+## Phase 2: Interactive mode and dry-run
+- [x] T2.1 Write tests for prompt helpers
+  - What: Using `SKILL_INSTALLER_INTERACTIVE=1` and piped stdin, cases for:
+    - List input `1,3`, `1 3` and `a`.
+    - Out-of-range or invalid input asks again.
+    - yes/no input.
+    - EOF on stdin exits 2.
+  - Where: `tests/install_test.sh` (changed)
+  - Done when: The cases exist and fail.
+  - Covers: spec D-17, plan D-3
+  - Depends on: T1.15
+- [x] T2.2 Implement prompt helpers
+  - What: `is_interactive` checks `[ -t 0 ]` or `SKILL_INSTALLER_INTERACTIVE=1`. Add `ask_list`, which shows a numbered menu and accepts numbers or `a`, `ask_choice`, `ask_path` with a default, and `ask_yes_no`. Prompts go to stderr.
+  - Where: `scripts/install.sh` (changed)
+  - Done when: The T2.1 cases pass.
+  - Covers: FR-11 (interactive part)
+  - Depends on: T2.1
+- [x] T2.3 Write tests for interactive selection
+  - What: Cases for:
+    - AC-3.1: `a` selects all 3 skills.
+    - Agents are chosen by number.
+    - AC-5.1: an empty project path uses the current directory.
+    - AC-6.1: a bad path is asked again.
+    - The method prompt defaults to the scope's method.
+    - Mixed mode: given `--agent`, only the other questions are asked.
+  - Where: `tests/install_test.sh` (changed)
+  - Done when: The cases exist and fail.
+  - Covers: AC-3.1, AC-5.1, AC-6.1
+  - Depends on: T2.2
+- [x] T2.4 Ask for missing values interactively
+  - What: In interactive mode, ask for each missing value in this order: skills → agents → scope → project (project scope only) → method. Without a TTY, keep the T1.13 behaviour.
+  - Where: `scripts/install.sh` (changed)
+  - Done when: The T2.3 cases pass, and the T1.12 no-TTY cases still pass.
+  - Covers: FR-3, FR-5, FR-6, FR-7, FR-11 / AC-3.1, AC-5.1, AC-6.1
+  - Depends on: T2.3
+- [x] T2.5 Write tests for interactive confirmations
+  - What: Cases for:
+    - AC-9.1: answering "skip" leaves the target untouched, with status skipped.
+    - The answer "overwrite" replaces the target.
+    - AC-10.1: declining to create `~/.cursor` creates nothing, with status skipped.
+  - Where: `tests/install_test.sh` (changed)
+  - Done when: The cases exist and fail.
+  - Covers: AC-9.1, AC-10.1
+  - Depends on: T2.4
+- [x] T2.6 Prompt for overwrite and folder creation
+  - What: In interactive mode without `--yes`, `confirm` asks overwrite or skip for each existing target. It also asks, with a warning that the agent may not be installed, before creating a missing agent folder.
+  - Where: `scripts/install.sh` (changed)
+  - Done when: The T2.5 cases pass.
+  - Covers: FR-9, FR-10 / AC-9.1, AC-10.1
+  - Depends on: T2.5
+- [x] T2.7 Write tests for dry-run
+  - What: Cases for AC-13.1: with `--dry-run`, every planned link, copy, overwrite and mkdir is printed, and a checksum of the file tree of `HOME` and the project is unchanged. Repeat with an existing target and `--yes`.
+  - Where: `tests/install_test.sh` (changed)
+  - Done when: The cases exist and fail.
+  - Covers: AC-13.1
+  - Depends on: T2.6
+- [x] T2.8 Implement dry-run
+  - What: Remove the "not implemented" guard. Every action that writes to disk goes through one `run_action` function, which prints the action instead of running it when `--dry-run` is set. The summary marks the run as a dry run.
+  - Where: `scripts/install.sh` (changed)
+  - Done when: The T2.7 cases pass, and the whole suite passes in CI.
+  - Covers: FR-13 / AC-13.1
+  - Depends on: T2.7
+- [ ] T2.9 Manual interactive check
+  - What: In a real Linux terminal, run `scripts/install.sh` with no flags and install us2spec for Claude Code at user level, then at project level into a temporary folder. Check that the prompts read well.
+  - Where: none (manual check)
+  - Done when: Both installs work, and Claude Code lists the skill.
+  - Covers: plan Phase 2 "Done when"
+  - Depends on: T2.8
+
+## Phase 3: Uninstall
+- [x] T3.1 Write tests for uninstall
+  - What: Cases for:
+    - AC-14.1: a linked install and a copied install are both removed after `--yes`.
+    - AC-14.2: a symlink to another location, and a folder with a different `SKILL.md` name, are both skipped with "not from this repo".
+    - Interactive confirmation with "no" leaves the skill in place.
+    - Without a TTY and without `--yes`, the skill is skipped with "needs --yes" and the run exits 1.
+    - `--dry-run` removes nothing.
+    - A target that does not exist gets status "skipped: not installed".
+  - Where: `tests/install_test.sh` (changed)
+  - Done when: The cases exist and fail.
+  - Covers: AC-14.1, AC-14.2
+  - Depends on: T2.8
+- [x] T3.2 Implement provenance check
+  - What: `from_this_repo <path> <name>` is true when the path is a symlink that resolves under `<repo>/skills/`, or a directory whose `SKILL.md` frontmatter `name` equals `<name>`, and `<name>` is a skill in this repo.
+  - Where: `scripts/install.sh` (changed)
+  - Done when: The AC-14.2 cases pass.
+  - Covers: FR-14 / AC-14.2
+  - Depends on: T3.1
+- [x] T3.3 Implement uninstall subcommand
+  - What: Remove the "not implemented" guard. Reuse the selection flow from T2.4, without the method question. For each skill × agent target: if it is missing, report "not installed"; if it fails the check, skip it; otherwise ask `confirm` and run `safe_remove` through `run_action`. Reuse the summary and exit codes.
+  - Where: `scripts/install.sh` (changed)
+  - Done when: All the T3.1 cases pass, and the whole suite passes in CI.
+  - Covers: FR-1, FR-14 / AC-14.1
+  - Depends on: T3.2
+
+## Phase 4: Documentation
+- [x] T4.1 Add Install section to README
+  - What: An "Install" section with:
+    - The interactive command.
+    - A non-interactive example.
+    - The uninstall command.
+    - A flag table.
+    - The agent path table from FR-4.
+    - The default method per scope.
+    - The exit codes.
+    - The supported platforms (Linux and macOS).
+  - Where: `README.md` (changed)
+  - Done when: AC-16.1 holds.
+  - Covers: FR-16 / AC-16.1
+  - Depends on: T3.3
+- [x] T4.2 Verify README examples
+  - What: Run every command shown in the README, using a temporary `HOME` and project, and fix any mismatch.
+  - Where: `README.md` (changed if needed)
+  - Done when: Every example runs with the documented result.
+  - Covers: plan Phase 4 "Done when"
+  - Depends on: T4.1
