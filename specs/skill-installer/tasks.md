@@ -27,7 +27,7 @@ Plan: plan.md
   - Done when: `bash tests/install_test.sh` runs, with 0 tests, and exits 0.
   - Covers: plan, test strategy
   - Depends on: (none)
-- [ ] T1.3 Add CI workflow
+- [x] T1.3 Add CI workflow
   - What: A GitHub Actions workflow, run on push and pull request, that runs `shellcheck scripts/install.sh tests/install_test.sh` and `bash tests/install_test.sh` on `ubuntu-latest` and `macos-latest`.
   - Where: `.github/workflows/test.yml` (new)
   - Done when: The workflow is green on a pushed branch, on both OSes.
