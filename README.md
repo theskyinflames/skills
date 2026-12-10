@@ -6,6 +6,7 @@ A set of custom skills I create and use daily to automate and standardize develo
 
 | Skill | Description |
 | --- | --- |
+| [`agent-system-prompt`](./skills/agent-system-prompt/SKILL.md) | Designs, writes, and reviews system prompts for tool-using AI agents, with interviews, testable criteria, guardrail checks, and evaluation cases. |
 | [`us2spec`](./skills/us2spec/SKILL.md) | Turns a user story into an approved spec-driven development specification: `spec.md`, `plan.md`, and `tasks.md`. It also supports amendments to existing specifications. |
 
 ## Install
